@@ -67,7 +67,13 @@ function aplicarFiltros(q, opcoes) {
 
   if (opcoes.busca) {
     const termo = String(opcoes.busca).replace(/[%,()]/g, ' ').trim();
-    if (termo) {
+    const campo = opcoes.campo || 'todos';
+
+    if (termo && campo !== 'todos') {
+      // SKU e EAN numéricos: consulta exata (resultado único)
+      const exato = /^\d+$/.test(termo) && (campo === 'sku' || campo === 'ean');
+      q = exato ? q.eq(campo, termo) : q.ilike(campo, `%${termo}%`);
+    } else if (termo) {
       q = q.or(`sku.ilike.%${termo}%,ean.ilike.%${termo}%,descricao.ilike.%${termo}%`);
     }
   }

@@ -27,6 +27,7 @@ export async function render(raiz, ctx) {
   let total = totalInicial;
   let termo = '';
   let situacao = 'ativo';   // ativo | inativo | todos
+  let campoBusca = 'todos'; // todos | sku | ean | descricao
 
   function linhaDe(p) {
     const fotos = porProduto[p.id] || [];
@@ -67,6 +68,13 @@ export async function render(raiz, ctx) {
             <option value="inativo">Inativos</option>
             <option value="todos">Todos</option>
           </select></label>
+        <label class="campo"><span>Consultar por</span>
+          <select id="campo-busca">
+            <option value="todos" selected>Nenhum (todos os campos)</option>
+            <option value="sku">SKU</option>
+            <option value="ean">EAN</option>
+            <option value="descricao">Descrição</option>
+          </select></label>
       </div>
       <div class="tabela-rolagem"><table id="tabela">
         <thead><tr><th>Foto</th><th>SKU</th><th>EAN</th><th>Descrição</th><th>Un.</th>
@@ -83,6 +91,7 @@ export async function render(raiz, ctx) {
   const botaoMais = raiz.querySelector('#mais');
   const filtro = raiz.querySelector('#filtro');
   const selSituacao = raiz.querySelector('#situacao');
+  const selCampo = raiz.querySelector('#campo-busca');
 
   async function carregarImagens(itens) {
     const faltando = itens.map((p) => p.id).filter((id) => !(id in porProduto));
@@ -124,7 +133,10 @@ export async function render(raiz, ctx) {
       limite: TAMANHO,
       offset: carregados.length,
     };
-    if (termo) opcoes.busca = termo;
+    if (termo) {
+      opcoes.busca = termo;
+      opcoes.campo = campoBusca;
+    }
     if (situacao !== 'todos') opcoes.eq = { ativo: situacao === 'ativo' };
 
     try {
@@ -132,7 +144,10 @@ export async function render(raiz, ctx) {
       const itens = await listar('produtos', opcoes);
       carregados = carregados.concat(itens);
       const filtrosContagem = {};
-      if (termo) filtrosContagem.busca = termo;
+      if (termo) {
+        filtrosContagem.busca = termo;
+        filtrosContagem.campo = campoBusca;
+      }
       if (situacao !== 'todos') filtrosContagem.eq = { ativo: situacao === 'ativo' };
       total = await contar('produtos', filtrosContagem);
       await desenhar();
@@ -149,6 +164,11 @@ export async function render(raiz, ctx) {
   selSituacao.addEventListener('change', () => {
     situacao = selSituacao.value;
     buscar(true);
+  });
+
+  selCampo.addEventListener('change', () => {
+    campoBusca = selCampo.value;
+    if (termo) buscar(true);
   });
 
   let temporizador = null;
