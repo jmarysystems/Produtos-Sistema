@@ -1,6 +1,6 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261128d';
-import * as ui from '../ui.js?v=20261128d';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261128e';
+import * as ui from '../ui.js?v=20261128e';
 
 const esc = ui.esc;
 
@@ -59,7 +59,7 @@ export async function render(raiz, ctx) {
         <h2><span id="total">${total}</span> produto(s)</h2>
         ${podeCriar ? '<button type="button" class="botao-primario" id="novo">Novo produto</button>' : ''}
       </div>
-      <div class="grade grade-2" style="max-width:620px">
+      <div class="grade grade-3" style="max-width:980px">
         <label class="campo"><span>Filtrar</span>
           <input type="search" id="filtro" placeholder="SKU, EAN ou descrição"></label>
         <label class="campo"><span>Situação</span>
