@@ -1,6 +1,6 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js';
-import * as ui from '../ui.js';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261128d';
+import * as ui from '../ui.js?v=20261128d';
 
 const esc = ui.esc;
 
