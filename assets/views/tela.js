@@ -108,8 +108,9 @@ export async function render(raiz, ctx) {
     }
   }
 
-  async function desenhar() {
+  async function desenhar(id) {
     await carregarImagens(carregados);
+    if (id !== undefined && id !== buscaId) return;
 
     corpoTabela.innerHTML = carregados.length
       ? carregados.map(linhaDe).join('')
@@ -124,7 +125,9 @@ export async function render(raiz, ctx) {
     ligarAcoes();
   }
 
+  let buscaId = 0; // ignora respostas de buscas superadas por outra mais recente
   async function buscar(resetar) {
+    const id = ++buscaId;
     if (resetar) carregados = [];
 
     const opcoes = {
@@ -142,7 +145,8 @@ export async function render(raiz, ctx) {
     try {
       corpoTabela.innerHTML = '<tr><td colspan="9" class="carregando">Carregando…</td></tr>';
       const itens = await listar('produtos', opcoes);
-      carregados = carregados.concat(itens);
+      if (id !== buscaId) return;
+      carregados = resetar ? itens : carregados.concat(itens);
       const filtrosContagem = {};
       if (termo) {
         filtrosContagem.busca = termo;
@@ -150,8 +154,10 @@ export async function render(raiz, ctx) {
       }
       if (situacao !== 'todos') filtrosContagem.eq = { ativo: situacao === 'ativo' };
       total = await contar('produtos', filtrosContagem);
-      await desenhar();
+      if (id !== buscaId) return;
+      await desenhar(id);
     } catch (erro) {
+      if (id !== buscaId) return;
       corpoTabela.innerHTML = `<tr><td colspan="9" class="vazio">${esc(erro.message)}</td></tr>`;
     }
   }
