@@ -1,8 +1,9 @@
 // Shell: login, layout e rota única.
-import { sb, sair, sessao, meuPerfil, entrar, minhasPermissoes } from './api.js?v=20261128e';
-import { SISTEMA } from './config.js?v=20261128e';
-import * as ui from './ui.js?v=20261128e';
-import * as tela from './views/tela.js?v=20261213a';
+import { sb, sair, sessao, meuPerfil, entrar, minhasPermissoes } from './api.js?v=20261213b';
+import { SISTEMA } from './config.js?v=20261213b';
+import * as ui from './ui.js?v=20261213b';
+import * as tela from './views/tela.js?v=20261213b';
+import * as dashboard from './views/dashboard.js?v=20261213b';
 
 const app = document.getElementById('app');
 let perfil = null;
@@ -56,7 +57,8 @@ function iniciarApp() {
       <aside class="sidebar">
         <div class="marca"><span class="marca-icone">▣</span>${ui.esc(SISTEMA)}</div>
         <nav>
-          <a class="nav-item ativo" href="#/inicio"><span class="icone">☰</span>${ui.esc(SISTEMA)}</a>
+          <a class="nav-item" data-rota="dashboard" href="#/dashboard"><span class="icone">▦</span>Dashboard</a>
+          <a class="nav-item" data-rota="produtos" href="#/produtos"><span class="icone">☰</span>${ui.esc(SISTEMA)}</a>
         </nav>
         <div class="sidebar-rodape">
           <div class="quem">${ui.esc(perfil.nome)}</div>
@@ -102,8 +104,13 @@ async function navegar() {
 
   raiz.innerHTML = '<div class="carregando">Carregando…</div>';
 
+  const rota = location.hash.replace('#/', '') === 'produtos' ? 'produtos' : 'dashboard';
+  for (const item of document.querySelectorAll('.nav-item[data-rota]')) {
+    item.classList.toggle('ativo', item.dataset.rota === rota);
+  }
+
   try {
-    return await tela.render(raiz, ctx);
+    return await (rota === 'produtos' ? tela : dashboard).render(raiz, ctx);
   } catch (erro) {
     raiz.innerHTML = `<div class="cartao"><h2>Não foi possível carregar</h2>
       <p class="sub">${ui.esc(erro.message)}</p></div>`;
