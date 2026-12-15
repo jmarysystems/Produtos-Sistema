@@ -1,6 +1,6 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261213b';
-import * as ui from '../ui.js?v=20261213b';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261215a';
+import * as ui from '../ui.js?v=20261215a';
 
 const esc = ui.esc;
 
@@ -28,6 +28,9 @@ export async function render(raiz, ctx) {
   let termo = '';
   let situacao = 'ativo';   // ativo | inativo | todos
   let campoBusca = 'todos'; // todos | sku | ean | descricao
+  let categoriaFiltro = '';
+  let subcategoriaFiltro = '';
+  let familiaFiltro = ''; // texto digitado ou escolhido
 
   function linhaDe(p) {
     const fotos = porProduto[p.id] || [];
@@ -53,7 +56,35 @@ export async function render(raiz, ctx) {
     </tr>`;
   }
 
+  const opcoesFiltro = (itens) => '<option value="">Todas</option>'
+    + (itens || []).map((i) => `<option value="${esc(i.id)}">${esc(i.descricao)}</option>`).join('');
+
   raiz.innerHTML = `
+    <style>
+      .abas-produtos{display:flex;gap:8px;margin-bottom:12px}
+      .aba-produtos{border:0;border-radius:8px;padding:8px 18px;background:#e8edf3;color:#17202a;cursor:pointer;font-weight:600}
+      .aba-produtos.ativa{background:#1450c8;color:#fff}
+      .oculto{display:none}
+    </style>
+    <div class="abas-produtos" role="tablist">
+      <button type="button" class="aba-produtos ativa" data-aba="basicos" role="tab" aria-selected="true">Dados Básicos</button>
+      <button type="button" class="aba-produtos" data-aba="categoria" role="tab" aria-selected="false">Categoria</button>
+    </div>
+    <div id="painel-categoria" class="oculto">
+      <div class="cartao" style="margin-bottom:16px">
+        <div class="grade grade-3" style="max-width:1200px">
+          <label class="campo"><span>Categoria</span>
+            <select id="filtro-categoria">${opcoesFiltro(categorias)}</select></label>
+          <label class="campo"><span>Subcategoria</span>
+            <select id="filtro-subcategoria">${opcoesFiltro(subcategorias)}</select></label>
+          <label class="campo"><span>Família</span>
+            <input type="search" id="filtro-familia" list="lista-familias" placeholder="digite ou escolha">
+            <datalist id="lista-familias">${(familias || []).map((f) => `<option value="${esc(f.descricao)}"></option>`).join('')}</datalist></label>
+        </div>
+        <p class="sub" style="margin:8px 2px 0">Estes filtros valem para a tabela da aba Dados Básicos.</p>
+      </div>
+    </div>
+    <div id="painel-basicos">
     <div class="cartao">
       <div class="cartao-topo">
         <h2><span id="total">${total}</span> produto(s)</h2>
@@ -84,6 +115,7 @@ export async function render(raiz, ctx) {
       <div class="linha-acoes" style="margin-top:12px;justify-content:center">
         <button type="button" class="botao-pequeno" id="mais" hidden>Carregar mais</button>
       </div>
+    </div>
     </div>`;
 
   const corpoTabela = raiz.querySelector('#tabela tbody');
@@ -92,6 +124,19 @@ export async function render(raiz, ctx) {
   const filtro = raiz.querySelector('#filtro');
   const selSituacao = raiz.querySelector('#situacao');
   const selCampo = raiz.querySelector('#campo-busca');
+  const selCategoria = raiz.querySelector('#filtro-categoria');
+  const selSubcategoria = raiz.querySelector('#filtro-subcategoria');
+  const campoFamilia = raiz.querySelector('#filtro-familia');
+  for (const b of raiz.querySelectorAll('.aba-produtos')) {
+    b.addEventListener('click', () => {
+      for (const x of raiz.querySelectorAll('.aba-produtos')) {
+        x.classList.toggle('ativa', x === b);
+        x.setAttribute('aria-selected', x === b ? 'true' : 'false');
+      }
+      raiz.querySelector('#painel-basicos').classList.toggle('oculto', b.dataset.aba !== 'basicos');
+      raiz.querySelector('#painel-categoria').classList.toggle('oculto', b.dataset.aba !== 'categoria');
+    });
+  }
 
   async function carregarImagens(itens) {
     const faltando = itens.map((p) => p.id).filter((id) => !(id in porProduto));
@@ -140,7 +185,16 @@ export async function render(raiz, ctx) {
       opcoes.busca = termo;
       opcoes.campo = campoBusca;
     }
-    if (situacao !== 'todos') opcoes.eq = { ativo: situacao === 'ativo' };
+    opcoes.eq = {};
+    if (situacao !== 'todos') opcoes.eq.ativo = situacao === 'ativo';
+    if (categoriaFiltro) opcoes.eq.categoria_id = categoriaFiltro;
+    if (subcategoriaFiltro) opcoes.eq.subcategoria_id = subcategoriaFiltro;
+    if (familiaFiltro) {
+      const ids = (familias || [])
+        .filter((f) => (f.descricao || '').toLowerCase().includes(familiaFiltro.toLowerCase()))
+        .map((f) => f.id);
+      opcoes.in = ['familia_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']];
+    }
 
     try {
       corpoTabela.innerHTML = '<tr><td colspan="9" class="carregando">Carregando…</td></tr>';
@@ -152,7 +206,8 @@ export async function render(raiz, ctx) {
         filtrosContagem.busca = termo;
         filtrosContagem.campo = campoBusca;
       }
-      if (situacao !== 'todos') filtrosContagem.eq = { ativo: situacao === 'ativo' };
+      filtrosContagem.eq = { ...opcoes.eq };
+      if (opcoes.in) filtrosContagem.in = opcoes.in;
       total = await contar('produtos', filtrosContagem);
       if (id !== buscaId) return;
       await desenhar(id);
@@ -171,6 +226,10 @@ export async function render(raiz, ctx) {
     situacao = selSituacao.value;
     buscar(true);
   });
+
+  selCategoria.addEventListener('change', () => { categoriaFiltro = selCategoria.value; buscar(true); });
+  selSubcategoria.addEventListener('change', () => { subcategoriaFiltro = selSubcategoria.value; buscar(true); });
+  campoFamilia.addEventListener('change', () => { familiaFiltro = campoFamilia.value.trim(); buscar(true); });
 
   selCampo.addEventListener('change', () => {
     campoBusca = selCampo.value;
