@@ -1,6 +1,6 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261215a';
-import * as ui from '../ui.js?v=20261215a';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261216a';
+import * as ui from '../ui.js?v=20261216a';
 
 const esc = ui.esc;
 
@@ -25,9 +25,10 @@ export async function render(raiz, ctx) {
   const porProduto = {};   // imagens carregadas sob demanda
   let carregados = [];
   let total = totalInicial;
-  let termo = '';
+  let termoSkuEan = '';
+  let termoDescricao = '';
+  let termoMarca = '';
   let situacao = 'ativo';   // ativo | inativo | todos
-  let campoBusca = 'todos'; // todos | sku | ean | descricao
   let categoriaFiltro = '';
   let subcategoriaFiltro = '';
   let familiaFiltro = ''; // texto digitado ou escolhido
@@ -90,21 +91,18 @@ export async function render(raiz, ctx) {
         <h2><span id="total">${total}</span> produto(s)</h2>
         ${podeCriar ? '<button type="button" class="botao-primario" id="novo">Novo produto</button>' : ''}
       </div>
-      <div class="grade grade-3" style="max-width:980px">
-        <label class="campo"><span>Filtrar</span>
-          <input type="search" id="filtro" placeholder="SKU, EAN ou descrição"></label>
+      <div class="grade grade-3">
+        <label class="campo"><span>SKU/EAN</span>
+          <input type="search" id="filtro-sku-ean" placeholder="Digite o SKU ou EAN"></label>
+        <label class="campo"><span>Descrição do Produto</span>
+          <input type="search" id="filtro-descricao" placeholder="Digite a descrição do produto"></label>
+        <label class="campo"><span>Marca</span>
+          <input type="search" id="filtro-marca" placeholder="Digite a marca"></label>
         <label class="campo"><span>Situação</span>
           <select id="situacao">
             <option value="ativo" selected>Ativos</option>
             <option value="inativo">Inativos</option>
             <option value="todos">Todos</option>
-          </select></label>
-        <label class="campo"><span>Consultar por</span>
-          <select id="campo-busca">
-            <option value="todos" selected>Nenhum (todos os campos)</option>
-            <option value="sku">SKU</option>
-            <option value="ean">EAN</option>
-            <option value="descricao">Descrição</option>
           </select></label>
       </div>
       <div class="tabela-rolagem"><table id="tabela">
@@ -121,9 +119,10 @@ export async function render(raiz, ctx) {
   const corpoTabela = raiz.querySelector('#tabela tbody');
   const rotuloTotal = raiz.querySelector('#total');
   const botaoMais = raiz.querySelector('#mais');
-  const filtro = raiz.querySelector('#filtro');
+  const filtroSkuEan = raiz.querySelector('#filtro-sku-ean');
+  const filtroDescricao = raiz.querySelector('#filtro-descricao');
+  const filtroMarca = raiz.querySelector('#filtro-marca');
   const selSituacao = raiz.querySelector('#situacao');
-  const selCampo = raiz.querySelector('#campo-busca');
   const selCategoria = raiz.querySelector('#filtro-categoria');
   const selSubcategoria = raiz.querySelector('#filtro-subcategoria');
   const campoFamilia = raiz.querySelector('#filtro-familia');
@@ -160,7 +159,7 @@ export async function render(raiz, ctx) {
     corpoTabela.innerHTML = carregados.length
       ? carregados.map(linhaDe).join('')
       : `<tr><td colspan="9" class="vazio">${
-        termo ? 'Nenhum produto encontrado para esse filtro.' : 'Nenhum produto cadastrado.'
+        (termoSkuEan || termoDescricao || termoMarca) ? 'Nenhum produto encontrado para esse filtro.' : 'Nenhum produto cadastrado.'
       }</td></tr>`;
 
     rotuloTotal.textContent = total;
@@ -181,9 +180,27 @@ export async function render(raiz, ctx) {
       limite: TAMANHO,
       offset: carregados.length,
     };
-    if (termo) {
-      opcoes.busca = termo;
-      opcoes.campo = campoBusca;
+    opcoes.orGrupos = [];
+    const limpar = (t) => t.replace(/[%,()]/g, ' ').trim();
+    const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (termoSkuEan) {
+      const t = limpar(termoSkuEan);
+      if (t) opcoes.orGrupos.push(`sku.ilike.%${t}%,ean.ilike.%${t}%`);
+    }
+    if (termoDescricao) {
+      const t = limpar(semAcento(termoDescricao));
+      if (t) opcoes.ilike = { descricao: t };
+    }
+    if (termoMarca) {
+      const t = limpar(semAcento(termoMarca));
+      if (t) {
+        const ids = (marcas || [])
+          .filter((m) => semAcento(m.descricao || '').toLowerCase().includes(t.toLowerCase()))
+          .map((m) => m.id);
+        opcoes.orGrupos.push(ids.length
+          ? `marca_id.in.(${ids.join(',')}),marca_fabricante.ilike.%${t}%`
+          : `marca_fabricante.ilike.%${t}%`);
+      }
     }
     opcoes.eq = {};
     if (situacao !== 'todos') opcoes.eq.ativo = situacao === 'ativo';
@@ -202,10 +219,8 @@ export async function render(raiz, ctx) {
       if (id !== buscaId) return;
       carregados = resetar ? itens : carregados.concat(itens);
       const filtrosContagem = {};
-      if (termo) {
-        filtrosContagem.busca = termo;
-        filtrosContagem.campo = campoBusca;
-      }
+      if (opcoes.orGrupos?.length) filtrosContagem.orGrupos = opcoes.orGrupos;
+      if (opcoes.ilike) filtrosContagem.ilike = opcoes.ilike;
       filtrosContagem.eq = { ...opcoes.eq };
       if (opcoes.in) filtrosContagem.in = opcoes.in;
       total = await contar('produtos', filtrosContagem);
@@ -231,19 +246,19 @@ export async function render(raiz, ctx) {
   selSubcategoria.addEventListener('change', () => { subcategoriaFiltro = selSubcategoria.value; buscar(true); });
   campoFamilia.addEventListener('change', () => { familiaFiltro = campoFamilia.value.trim(); buscar(true); });
 
-  selCampo.addEventListener('change', () => {
-    campoBusca = selCampo.value;
-    if (termo) buscar(true);
-  });
-
   let temporizador = null;
-  filtro.addEventListener('input', () => {
+  const aoDigitar = () => {
     clearTimeout(temporizador);
     temporizador = setTimeout(() => {
-      termo = filtro.value.trim();
+      termoSkuEan = filtroSkuEan.value.trim();
+      termoDescricao = filtroDescricao.value.trim();
+      termoMarca = filtroMarca.value.trim();
       buscar(true);
     }, 350);
-  });
+  };
+  filtroSkuEan.addEventListener('input', aoDigitar);
+  filtroDescricao.addEventListener('input', aoDigitar);
+  filtroMarca.addEventListener('input', aoDigitar);
 
   function ligarAcoes() {
     for (const b of corpoTabela.querySelectorAll('[data-editar]')) {
