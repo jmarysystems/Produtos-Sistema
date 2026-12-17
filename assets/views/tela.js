@@ -1,6 +1,6 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261216a';
-import * as ui from '../ui.js?v=20261216a';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261217a';
+import * as ui from '../ui.js?v=20261217a';
 
 const esc = ui.esc;
 
@@ -185,7 +185,17 @@ export async function render(raiz, ctx) {
     const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (termoSkuEan) {
       const t = limpar(termoSkuEan);
-      if (t) opcoes.orGrupos.push(`sku.ilike.%${t}%,ean.ilike.%${t}%`);
+      if (t) {
+        let grupo = `sku.ilike.%${t}%,ean.ilike.%${t}%`;
+        // EANs secundários (aba EANS): acha o produto pelo EAN adicional
+        try {
+          const { data: secundarios } = await sb.from('produto_eans')
+            .select('produto_id').ilike('ean', `%${t}%`).limit(100);
+          const ids = [...new Set((secundarios || []).map((r) => r.produto_id))];
+          if (ids.length) grupo += `,id.in.(${ids.join(',')})`;
+        } catch (_) { /* sem produto_eans, busca segue pelo principal */ }
+        opcoes.orGrupos.push(grupo);
+      }
     }
     if (termoDescricao) {
       const t = limpar(semAcento(termoDescricao));
@@ -309,12 +319,12 @@ export async function render(raiz, ctx) {
             <button type="button" class="aba ativa" data-aba="basico">Dados básicos</button>
             <button type="button" class="aba" data-aba="seguranca">QTD Segurança</button>
             <button type="button" class="aba" data-aba="medidas">Medidas</button>
+            <button type="button" class="aba" data-aba="eans">EANS</button>
           </div>
 
           <section data-painel="basico">
           <div class="grade grade-2">
           ${ui.campoTexto('SKU', 'sku', registro.sku, { obrigatorio: true })}
-          ${ui.campoTexto('EAN', 'ean', registro.ean, { placeholder: 'se vazio, usa o SKU' })}
           ${ui.campoTexto('Descrição', 'descricao', registro.descricao, { obrigatorio: true })}
           ${ui.campoTexto('Unidade', 'unidade', registro.unidade || 'UN', { obrigatorio: true })}
 
@@ -400,6 +410,20 @@ export async function render(raiz, ctx) {
             </div>
           </section>
 
+          <section data-painel="eans" hidden>
+            <p class="sub">Um SKU pode ter mais de um EAN. Marque um como principal —
+              é ele que aparece na lista e nos outros sistemas.</p>
+            <div id="lista-eans"></div>
+            <div class="linha-acoes" style="flex-wrap:nowrap;margin-top:10px">
+              <input id="novo-ean" placeholder="Digite o novo EAN" style="flex:1"
+                autocomplete="off">
+              <button type="button" class="botao-pequeno" id="adicionar-ean">Adicionar EAN</button>
+            </div>
+          </section>
+
+          <div id="aviso-sku" class="campo-largo" hidden
+            style="margin-top:14px;padding:12px;border:1px solid #e0a800;border-radius:8px;background:#fff8e1"></div>
+
           <div class="linha-acoes campo-largo" style="margin-top:14px">
             <button type="submit" class="botao-primario">${editando ? 'Salvar' : 'Cadastrar'}</button>
             <button type="button" id="cancelar">Cancelar</button>
@@ -408,6 +432,199 @@ export async function render(raiz, ctx) {
     });
 
     corpo.querySelector('#cancelar').addEventListener('click', fechar);
+
+    // ------------------------------------------------------------- EANS
+    // estado local da aba EANS; grava em produto_eans ao salvar e mantém
+    // produtos.ean = EAN principal.
+    let eans = [];
+    const listaEansEl = corpo.querySelector('#lista-eans');
+    const novoEanEl = corpo.querySelector('#novo-ean');
+
+    function desenharEans() {
+      listaEansEl.innerHTML = eans.length ? `
+        <div class="tabela-rolagem"><table>
+          <thead><tr><th>EAN</th><th>Principal</th><th></th></tr></thead>
+          <tbody>${eans.map((item, i) => `
+            <tr>
+              <td class="mono">${esc(item.ean)}</td>
+              <td><label><input type="radio" name="ean-principal" value="${i}"
+                ${item.principal ? 'checked' : ''}> principal</label></td>
+              <td class="acoes"><button type="button" class="botao-pequeno botao-perigo"
+                data-excluir-ean="${i}">Excluir</button></td>
+            </tr>`).join('')}
+          </tbody></table></div>`
+        : '<p class="vazio">Nenhum EAN cadastrado. Adicione abaixo.</p>';
+      for (const r of listaEansEl.querySelectorAll('[name="ean-principal"]')) {
+        r.addEventListener('change', () => {
+          eans.forEach((item, i) => { item.principal = i === Number(r.value); });
+          desenharEans();
+        });
+      }
+      for (const b of listaEansEl.querySelectorAll('[data-excluir-ean]')) {
+        b.addEventListener('click', () => {
+          const i = Number(b.dataset.excluirEan);
+          if (eans[i].principal) {
+            ui.toast('Marque outro EAN como principal antes de excluir este.', 'erro');
+            return;
+          }
+          eans.splice(i, 1);
+          desenharEans();
+        });
+      }
+    }
+
+    function adicionarEan(valor) {
+      const ean = String(valor || '').trim();
+      if (!ean) { ui.toast('Digite o EAN.', 'erro'); return false; }
+      if (eans.some((item) => item.ean.toLowerCase() === ean.toLowerCase())) {
+        ui.toast('Este EAN já está na lista.', 'erro');
+        return false;
+      }
+      eans.push({ ean, principal: eans.length === 0 });
+      desenharEans();
+      return true;
+    }
+
+    corpo.querySelector('#adicionar-ean').addEventListener('click', () => {
+      if (adicionarEan(novoEanEl.value)) novoEanEl.value = '';
+      novoEanEl.focus();
+    });
+    novoEanEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (adicionarEan(novoEanEl.value)) novoEanEl.value = '';
+      }
+    });
+
+    // carrega os EANs gravados; o produtos.ean atual entra como principal
+    const eansProntos = (async () => {
+      if (editando) {
+        const { data, error } = await sb.from('produto_eans')
+          .select('id, ean, principal').eq('produto_id', registro.id)
+          .order('principal', { ascending: false }).order('ean');
+        if (error) throw new Error(traduzErro(error));
+        eans = (data || []).map((r) => ({ id: r.id, ean: r.ean, principal: !!r.principal }));
+        const atual = String(registro.ean || '').trim();
+        if (atual) {
+          const achado = eans.find((item) => item.ean === atual);
+          if (achado) {
+            eans.forEach((item) => { item.principal = item === achado; });
+          } else {
+            eans.forEach((item) => { item.principal = false; });
+            eans.unshift({ ean: atual, principal: true });
+          }
+        } else if (eans.length && !eans.some((item) => item.principal)) {
+          eans[0].principal = true;
+        }
+      }
+      desenharEans();
+    })();
+    eansProntos.catch((erro) => ui.toast(`EANs não carregaram: ${erro.message}`, 'erro'));
+
+    async function gravarEans(produtoId) {
+      const { data: existentes, error } = await sb.from('produto_eans')
+        .select('id, ean, principal').eq('produto_id', produtoId);
+      if (error) throw new Error(traduzErro(error));
+      const manter = new Set(eans.map((item) => item.ean));
+      for (const row of existentes || []) {
+        if (!manter.has(row.ean)) {
+          const { error: e } = await sb.from('produto_eans').delete().eq('id', row.id);
+          if (e) throw new Error(traduzErro(e));
+        }
+      }
+      for (const item of eans) {
+        const row = (existentes || []).find((r) => r.ean === item.ean);
+        if (row) {
+          if (!!row.principal !== !!item.principal) {
+            const { error: e } = await sb.from('produto_eans')
+              .update({ principal: !!item.principal }).eq('id', row.id);
+            if (e) throw new Error(traduzErro(e));
+          }
+        } else {
+          const { error: e } = await sb.from('produto_eans')
+            .insert({ produto_id: produtoId, ean: item.ean, principal: !!item.principal });
+          if (e) throw new Error(traduzErro(e));
+        }
+      }
+    }
+
+    // ------------------------------------------- SKU já existente (novo)
+    const avisoSkuEl = corpo.querySelector('#aviso-sku');
+    async function produtoDoSku(sku) {
+      const { data, error } = await sb.from('produtos')
+        .select('id, sku, ean, descricao').eq('sku', sku).maybeSingle();
+      if (error) throw new Error(traduzErro(error));
+      return data;
+    }
+
+    function mostrarAvisoSku(existente) {
+      avisoSkuEl.hidden = false;
+      avisoSkuEl.innerHTML = `
+        <strong>Este SKU já existe:</strong> ${esc(existente.sku)} — ${esc(existente.descricao)}
+        <div class="linha-acoes" style="margin-top:10px">
+          <button type="button" class="botao-pequeno" id="ean-no-existente">
+            Adicionar o EAN a este SKU</button>
+          <button type="button" class="botao-pequeno" id="fechar-aviso-sku">Continuar editando</button>
+        </div>
+        <p class="sub" style="margin:8px 0 0">O EAN vem da aba EANS. Para cadastrar
+          outro produto, troque o SKU.</p>`;
+      avisoSkuEl.querySelector('#fechar-aviso-sku')
+        .addEventListener('click', () => { avisoSkuEl.hidden = true; });
+      avisoSkuEl.querySelector('#ean-no-existente')
+        .addEventListener('click', async () => {
+          // aceita também o EAN ainda digitado no campo, sem clicar Adicionar
+          if (novoEanEl.value.trim()) {
+            if (!adicionarEan(novoEanEl.value)) return;
+            novoEanEl.value = '';
+          }
+          if (!eans.length) {
+            ui.toast('Digite o EAN na aba EANS primeiro.', 'erro');
+            corpo.querySelector('[data-aba="eans"]').click();
+            novoEanEl.focus();
+            return;
+          }
+          try {
+            const { data: jaTem, error } = await sb.from('produto_eans')
+              .select('ean').eq('produto_id', existente.id);
+            if (error) throw new Error(traduzErro(error));
+            const conhecidos = new Set((jaTem || []).map((r) => r.ean));
+            if (existente.ean) conhecidos.add(String(existente.ean));
+            const novos = eans.filter((item) => !conhecidos.has(item.ean));
+            if (!novos.length) {
+              ui.toast('Este EAN já está cadastrado neste SKU.', 'erro');
+              return;
+            }
+            const semPrincipal = !existente.ean
+              && !(jaTem || []).length;
+            for (const [i, item] of novos.entries()) {
+              const principal = semPrincipal && i === 0;
+              const { error: e } = await sb.from('produto_eans').insert({
+                produto_id: existente.id, ean: item.ean, principal,
+              });
+              if (e) throw new Error(traduzErro(e));
+              if (principal) {
+                await atualizar('produtos', existente.id, { ean: item.ean });
+              }
+            }
+            fechar();
+            ui.toast(`EAN adicionado ao SKU ${existente.sku} — ${existente.descricao}.`);
+            ctx.recarregar();
+          } catch (erro) { ui.toast(erro.message, 'erro'); }
+        });
+    }
+
+    if (!editando) {
+      corpo.querySelector('[name="sku"]').addEventListener('change', async (ev) => {
+        const sku = ev.target.value.trim();
+        if (!sku) { avisoSkuEl.hidden = true; return; }
+        try {
+          const existente = await produtoDoSku(sku);
+          if (existente) mostrarAvisoSku(existente);
+          else avisoSkuEl.hidden = true;
+        } catch (_) { /* a conferência se repete ao salvar */ }
+      });
+    }
+
 
     // abas
     for (const aba of corpo.querySelectorAll('.aba')) {
@@ -541,10 +758,20 @@ export async function render(raiz, ctx) {
 
     corpo.querySelector('#form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      try { await eansProntos; } catch (erro) {
+        ui.toast(`EANs não carregaram: ${erro.message}`, 'erro');
+        return;
+      }
       const d = ui.dadosDoForm(ev.target);
+      // EAN ainda digitado no campo da aba EANS entra na lista ao salvar
+      if (novoEanEl.value.trim()) {
+        if (!adicionarEan(novoEanEl.value)) return;
+        novoEanEl.value = '';
+      }
+      const principal = eans.find((item) => item.principal) || eans[0] || null;
       const valores = {
         sku: d.sku,
-        ean: d.ean || null,
+        ean: principal ? principal.ean : null,
         descricao: d.descricao,
         unidade: d.unidade || 'UN',
         categoria_id: d.categoria_id || null,
@@ -577,9 +804,20 @@ export async function render(raiz, ctx) {
       botao.textContent = 'Salvando…';
 
       try {
+        if (!editando) {
+          const existente = await produtoDoSku(valores.sku);
+          if (existente) {
+            mostrarAvisoSku(existente);
+            avisoSkuEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            botao.disabled = false;
+            botao.textContent = 'Cadastrar';
+            return;
+          }
+        }
         let produto;
         if (editando) produto = await atualizar('produtos', registro.id, valores);
         else produto = await criar('produtos', { ...valores, origem: 'cadastro' });
+        await gravarEans(produto.id);
 
         for (const item of remover) {
           await sb.storage.from('produtos').remove([item.caminho]);
