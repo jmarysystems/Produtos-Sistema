@@ -64,6 +64,19 @@ function aplicarFiltros(q, opcoes) {
     const [campo, valores] = opcoes.in;
     if (Array.isArray(valores) && valores.length) q = q.in(campo, valores);
   }
+  // vários IN combináveis (AND): [[campo, valores], ...]
+  for (const [campo, valores] of opcoes.inList || []) {
+    if (Array.isArray(valores) && valores.length) q = q.in(campo, valores);
+  }
+  // ILIKE combináveis (AND): { campo: termo }
+  for (const [campo, valor] of Object.entries(opcoes.ilike || {})) {
+    const termo = String(valor).replace(/[%,()]/g, ' ').trim();
+    if (termo) q = q.ilike(campo, `%${termo}%`);
+  }
+  // grupos OR combináveis entre si (AND): cada string é um or() do PostgREST
+  for (const grupo of opcoes.orGrupos || []) {
+    if (grupo) q = q.or(grupo);
+  }
 
   if (opcoes.busca) {
     const termo = String(opcoes.busca).replace(/[%,()]/g, ' ').trim();
