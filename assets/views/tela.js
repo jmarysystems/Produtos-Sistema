@@ -1,5 +1,5 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261217a';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261220a';
 import * as ui from '../ui.js?v=20261217a';
 
 const esc = ui.esc;
@@ -181,7 +181,7 @@ export async function render(raiz, ctx) {
       offset: carregados.length,
     };
     opcoes.orGrupos = [];
-    const limpar = (t) => t.replace(/[%,()]/g, ' ').trim();
+    const limpar = (t) => t.replace(/[%_,()\\]/g, ' ').trim();
     const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (termoSkuEan) {
       const t = limpar(termoSkuEan);
