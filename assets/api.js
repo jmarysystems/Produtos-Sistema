@@ -70,7 +70,7 @@ function aplicarFiltros(q, opcoes) {
   }
   // ILIKE combináveis (AND): { campo: termo }
   for (const [campo, valor] of Object.entries(opcoes.ilike || {})) {
-    const termo = String(valor).replace(/[%,()]/g, ' ').trim();
+    const termo = String(valor).replace(/[%_,()\\]/g, ' ').trim();
     if (termo) q = q.ilike(campo, `%${termo}%`);
   }
   // grupos OR combináveis entre si (AND): cada string é um or() do PostgREST
@@ -79,7 +79,7 @@ function aplicarFiltros(q, opcoes) {
   }
 
   if (opcoes.busca) {
-    const termo = String(opcoes.busca).replace(/[%,()]/g, ' ').trim();
+    const termo = String(opcoes.busca).replace(/[%_,()\\]/g, ' ').trim();
     const campo = opcoes.campo || 'todos';
 
     if (termo && campo !== 'todos') {
