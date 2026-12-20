@@ -1,7 +1,7 @@
 // Dashboard de Produtos (mesmo modelo do Dashboard do Controle de Avarias):
 // KPIs, rosca por categoria, resultado por categoria, insights e categorias
 // com busca/ordenação. Contagens via head count, sem baixar os produtos.
-import { sb, listarTudo, traduzErro } from '../api.js?v=20261217a';
+import { sb, listarTudo, traduzErro } from '../api.js?v=20261220a';
 import * as ui from '../ui.js?v=20261217a';
 
 const CORES = ['#2563eb', '#7c3aed', '#0891b2', '#d97706', '#059669', '#db2777',
