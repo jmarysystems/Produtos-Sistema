@@ -76,6 +76,10 @@ function aplicarFiltros(q, opcoes) {
     const termo = String(valor).replace(/[%_,()\\]/g, ' ').trim();
     if (termo) q = q.ilike(campo, `%${termo}%`);
   }
+  // IMATCH combináveis (AND): { campo: [padrão, ...] } — cada padrão precisa casar
+  for (const [campo, padroes] of Object.entries(opcoes.imatch || {})) {
+    for (const padrao of [].concat(padroes)) if (padrao) q = q.filter(campo, 'imatch', padrao);
+  }
   // grupos OR combináveis entre si (AND): cada string é um or() do PostgREST
   for (const grupo of opcoes.orGrupos || []) {
     if (grupo) q = q.or(grupo);
