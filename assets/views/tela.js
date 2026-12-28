@@ -1,8 +1,17 @@
 // Produtos: cadastro completo com NCM, CEST, marca, tabela nutricional e imagens.
-import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261220a';
+import { sb, listar, listarTudo, contar, criar, atualizar, excluir, traduzErro } from '../api.js?v=20261228a';
 import * as ui from '../ui.js?v=20261217a';
 
 const esc = ui.esc;
+
+// Busca por termos separados por espaço ou % (ex.: coca%kuat, acucar%estrela):
+// cada termo precisa aparecer, em qualquer ordem e com ou sem acento.
+const VARIANTES = { a:'aáàâãä', e:'eéèêë', i:'iíìîï', o:'oóòôõö', u:'uúùûü', c:'cç', n:'nñ' };
+const termosBusca = (t) => String(t || '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const padraoTermo = (termo) =>
+  [...termo].map((ch) => VARIANTES[ch] ? `[${VARIANTES[ch]}]` : ch).join('');
 
 export async function render(raiz, ctx) {
   ctx.setTitulo('Produtos');
@@ -184,9 +193,12 @@ export async function render(raiz, ctx) {
     const limpar = (t) => t.replace(/[%_,()\\]/g, ' ').trim();
     const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (termoSkuEan) {
-      const t = limpar(termoSkuEan);
-      if (t) {
-        let grupo = `sku.ilike.%${t}%,ean.ilike.%${t}%`;
+      // cada termo (separado por espaço ou %) casa SKU, EAN ou descrição
+      for (const t of termosBusca(termoSkuEan)) {
+        // termo só de dígitos é código: só SKU/EAN; com letra, também descrição
+        let grupo = /^\d+$/.test(t)
+          ? `sku.ilike.%${t}%,ean.ilike.%${t}%`
+          : `sku.ilike.%${t}%,ean.ilike.%${t}%,descricao.imatch.${padraoTermo(t)}`;
         // EANs secundários (aba EANS): acha o produto pelo EAN adicional
         try {
           const { data: secundarios } = await sb.from('produto_eans')
@@ -198,18 +210,17 @@ export async function render(raiz, ctx) {
       }
     }
     if (termoDescricao) {
-      const t = limpar(semAcento(termoDescricao));
-      if (t) opcoes.ilike = { descricao: t };
+      const padroes = termosBusca(termoDescricao).map(padraoTermo);
+      if (padroes.length) opcoes.imatch = { descricao: padroes };
     }
     if (termoMarca) {
-      const t = limpar(semAcento(termoMarca));
-      if (t) {
+      for (const t of termosBusca(termoMarca)) {
         const ids = (marcas || [])
-          .filter((m) => semAcento(m.descricao || '').toLowerCase().includes(t.toLowerCase()))
+          .filter((m) => semAcento(m.descricao || '').toLowerCase().includes(t))
           .map((m) => m.id);
         opcoes.orGrupos.push(ids.length
-          ? `marca_id.in.(${ids.join(',')}),marca_fabricante.ilike.%${t}%`
-          : `marca_fabricante.ilike.%${t}%`);
+          ? `marca_id.in.(${ids.join(',')}),marca_fabricante.imatch.${padraoTermo(t)}`
+          : `marca_fabricante.imatch.${padraoTermo(t)}`);
       }
     }
     opcoes.eq = {};
@@ -230,7 +241,7 @@ export async function render(raiz, ctx) {
       carregados = resetar ? itens : carregados.concat(itens);
       const filtrosContagem = {};
       if (opcoes.orGrupos?.length) filtrosContagem.orGrupos = opcoes.orGrupos;
-      if (opcoes.ilike) filtrosContagem.ilike = opcoes.ilike;
+      if (opcoes.imatch) filtrosContagem.imatch = opcoes.imatch;
       filtrosContagem.eq = { ...opcoes.eq };
       if (opcoes.in) filtrosContagem.in = opcoes.in;
       total = await contar('produtos', filtrosContagem);
