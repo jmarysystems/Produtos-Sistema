@@ -333,6 +333,7 @@ export async function render(raiz, ctx) {
             <button type="button" class="aba" data-aba="seguranca">QTD Segurança</button>
             <button type="button" class="aba" data-aba="medidas">Medidas</button>
             <button type="button" class="aba" data-aba="eans">EANS</button>
+            <button type="button" class="aba" data-aba="tipo-produto">Tipo de Produto</button>
           </div>
 
           <section data-painel="basico">
@@ -434,6 +435,20 @@ export async function render(raiz, ctx) {
             </div>
           </section>
 
+          <section data-painel="tipo-produto" hidden>
+            <div class="grade grade-2">
+              <label class="campo"><span>Tipo de Produto</span>
+                <select name="tipo_produto" id="tipo-produto">
+                  ${['ÚNICO', 'PAI', 'FILHO'].map((t) => `<option value="${t}" ${
+                    (registro.tipo_produto || 'ÚNICO') === t ? 'selected' : ''}>${t}</option>`).join('')}
+                </select></label>
+              <label class="campo" id="campo-sku-pai" ${
+                registro.tipo_produto === 'FILHO' ? '' : 'hidden'}><span>SKU do Pai</span>
+                <input name="sku_pai" value="${esc(registro.sku_pai || '')}"
+                  placeholder="Digite o SKU do pai" autocomplete="off"></label>
+            </div>
+          </section>
+
           <div id="aviso-sku" class="campo-largo" hidden
             style="margin-top:14px;padding:12px;border:1px solid #e0a800;border-radius:8px;background:#fff8e1"></div>
 
@@ -445,6 +460,16 @@ export async function render(raiz, ctx) {
     });
 
     corpo.querySelector('#cancelar').addEventListener('click', fechar);
+
+    // ------------------------------------------------------ Tipo de Produto
+    // SKU do Pai só aparece (e só grava) quando o tipo é FILHO.
+    const selTipoProduto = corpo.querySelector('#tipo-produto');
+    const campoSkuPai = corpo.querySelector('#campo-sku-pai');
+    function atualizarSkuPai() {
+      campoSkuPai.hidden = selTipoProduto.value !== 'FILHO';
+    }
+    selTipoProduto.addEventListener('change', atualizarSkuPai);
+    atualizarSkuPai();
 
     // ------------------------------------------------------------- EANS
     // estado local da aba EANS; grava em produto_eans ao salvar e mantém
@@ -782,6 +807,20 @@ export async function render(raiz, ctx) {
         novoEanEl.value = '';
       }
       const principal = eans.find((item) => item.principal) || eans[0] || null;
+      const tipoProduto = d.tipo_produto || 'ÚNICO';
+      const skuPai = tipoProduto === 'FILHO' ? String(d.sku_pai || '').trim() : null;
+      if (tipoProduto === 'FILHO' && !skuPai) {
+        ui.toast('Informe o SKU do Pai.', 'erro');
+        corpo.querySelector('[data-aba="tipo-produto"]').click();
+        corpo.querySelector('[name="sku_pai"]').focus();
+        return;
+      }
+      if (tipoProduto === 'FILHO' && skuPai === String(d.sku || '').trim()) {
+        ui.toast('O SKU do Pai não pode ser o próprio SKU.', 'erro');
+        corpo.querySelector('[data-aba="tipo-produto"]').click();
+        corpo.querySelector('[name="sku_pai"]').focus();
+        return;
+      }
       const valores = {
         sku: d.sku,
         ean: principal ? principal.ean : null,
@@ -810,6 +849,8 @@ export async function render(raiz, ctx) {
         metro_quadrado: d.metro_quadrado ? Number(d.metro_quadrado) : null,
         metro_cubico: d.metro_cubico ? Number(d.metro_cubico) : null,
         descricao_reduzida: d.descricao_reduzida || null,
+        tipo_produto: tipoProduto,
+        sku_pai: skuPai,
       };
 
       const botao = ev.target.querySelector('button[type="submit"]');
