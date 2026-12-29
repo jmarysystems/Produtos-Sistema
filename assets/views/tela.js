@@ -34,7 +34,8 @@ export async function render(raiz, ctx) {
   const porProduto = {};   // imagens carregadas sob demanda
   let carregados = [];
   let total = totalInicial;
-  let termoSkuEan = '';
+  let termoSku = '';
+  let termoEan = '';
   let termoDescricao = '';
   let termoMarca = '';
   let situacao = 'ativo';   // ativo | inativo | todos
@@ -101,8 +102,10 @@ export async function render(raiz, ctx) {
         ${podeCriar ? '<button type="button" class="botao-primario" id="novo">Novo produto</button>' : ''}
       </div>
       <div class="grade grade-3">
-        <label class="campo"><span>SKU/EAN</span>
-          <input type="search" id="filtro-sku-ean" placeholder="Digite o SKU ou EAN"></label>
+        <label class="campo"><span>SKU</span>
+          <input type="search" id="filtro-sku" placeholder="SKU exato"></label>
+        <label class="campo"><span>EAN</span>
+          <input type="search" id="filtro-ean" placeholder="EAN exato"></label>
         <label class="campo"><span>Descrição do Produto</span>
           <input type="search" id="filtro-descricao" placeholder="Digite a descrição do produto"></label>
         <label class="campo"><span>Marca</span>
@@ -128,7 +131,8 @@ export async function render(raiz, ctx) {
   const corpoTabela = raiz.querySelector('#tabela tbody');
   const rotuloTotal = raiz.querySelector('#total');
   const botaoMais = raiz.querySelector('#mais');
-  const filtroSkuEan = raiz.querySelector('#filtro-sku-ean');
+  const filtroSku = raiz.querySelector('#filtro-sku');
+  const filtroEan = raiz.querySelector('#filtro-ean');
   const filtroDescricao = raiz.querySelector('#filtro-descricao');
   const filtroMarca = raiz.querySelector('#filtro-marca');
   const selSituacao = raiz.querySelector('#situacao');
@@ -168,7 +172,7 @@ export async function render(raiz, ctx) {
     corpoTabela.innerHTML = carregados.length
       ? carregados.map(linhaDe).join('')
       : `<tr><td colspan="9" class="vazio">${
-        (termoSkuEan || termoDescricao || termoMarca) ? 'Nenhum produto encontrado para esse filtro.' : 'Nenhum produto cadastrado.'
+        (termoSku || termoEan || termoDescricao || termoMarca) ? 'Nenhum produto encontrado para esse filtro.' : 'Nenhum produto cadastrado.'
       }</td></tr>`;
 
     rotuloTotal.textContent = total;
@@ -192,22 +196,17 @@ export async function render(raiz, ctx) {
     opcoes.orGrupos = [];
     const limpar = (t) => t.replace(/[%_,()\\]/g, ' ').trim();
     const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (termoSkuEan) {
-      // cada termo (separado por espaço ou %) casa SKU, EAN ou descrição
-      for (const t of termosBusca(termoSkuEan)) {
-        // termo só de dígitos é código: só SKU/EAN; com letra, também descrição
-        let grupo = /^\d+$/.test(t)
-          ? `sku.ilike.%${t}%,ean.ilike.%${t}%`
-          : `sku.ilike.%${t}%,ean.ilike.%${t}%,descricao.imatch.${padraoTermo(t)}`;
-        // EANs secundários (aba EANS): acha o produto pelo EAN adicional
-        try {
-          const { data: secundarios } = await sb.from('produto_eans')
-            .select('produto_id').ilike('ean', `%${t}%`).limit(100);
-          const ids = [...new Set((secundarios || []).map((r) => r.produto_id))];
-          if (ids.length) grupo += `,id.in.(${ids.join(',')})`;
-        } catch (_) { /* sem produto_eans, busca segue pelo principal */ }
-        opcoes.orGrupos.push(grupo);
-      }
+    // SKU e EAN separados e exatos: digitar 250 não traz EAN contendo 250.
+    if (termoEan) {
+      let grupo = `ean.eq.${termoEan}`;
+      // EANs secundários: acha o produto pelo EAN adicional exato
+      try {
+        const { data: secundarios } = await sb.from('produto_eans')
+          .select('produto_id').eq('ean', termoEan).limit(100);
+        const ids = [...new Set((secundarios || []).map((r) => r.produto_id))];
+        if (ids.length) grupo += `,id.in.(${ids.join(',')})`;
+      } catch (_) { /* sem EANs secundários, busca segue pelo principal */ }
+      opcoes.orGrupos.push(grupo);
     }
     if (termoDescricao) {
       const padroes = termosBusca(termoDescricao).map(padraoTermo);
@@ -224,6 +223,7 @@ export async function render(raiz, ctx) {
       }
     }
     opcoes.eq = {};
+    if (termoSku) opcoes.eq.sku = termoSku;
     if (situacao !== 'todos') opcoes.eq.ativo = situacao === 'ativo';
     if (categoriaFiltro) opcoes.eq.categoria_id = categoriaFiltro;
     if (subcategoriaFiltro) opcoes.eq.subcategoria_id = subcategoriaFiltro;
@@ -271,13 +271,15 @@ export async function render(raiz, ctx) {
   const aoDigitar = () => {
     clearTimeout(temporizador);
     temporizador = setTimeout(() => {
-      termoSkuEan = filtroSkuEan.value.trim();
+      termoSku = filtroSku.value.trim();
+      termoEan = filtroEan.value.trim();
       termoDescricao = filtroDescricao.value.trim();
       termoMarca = filtroMarca.value.trim();
       buscar(true);
     }, 350);
   };
-  filtroSkuEan.addEventListener('input', aoDigitar);
+  filtroSku.addEventListener('input', aoDigitar);
+  filtroEan.addEventListener('input', aoDigitar);
   filtroDescricao.addEventListener('input', aoDigitar);
   filtroMarca.addEventListener('input', aoDigitar);
 
