@@ -447,6 +447,8 @@ export async function render(raiz, ctx) {
                 <input name="sku_pai" value="${esc(registro.sku_pai || '')}"
                   placeholder="Digite o SKU do pai" autocomplete="off"></label>
             </div>
+            <div id="filhos-pai" ${registro.tipo_produto === 'PAI' ? '' : 'hidden'}
+              style="margin-top:14px"></div>
           </section>
 
           <div id="aviso-sku" class="campo-largo" hidden
@@ -463,13 +465,61 @@ export async function render(raiz, ctx) {
 
     // ------------------------------------------------------ Tipo de Produto
     // SKU do Pai só aparece (e só grava) quando o tipo é FILHO.
+    // Quando o tipo é PAI, mostra acima do botão Salvar a tabela dos filhos
+    // (SKU, EAN e descrição) gravados com sku_pai = SKU deste produto.
     const selTipoProduto = corpo.querySelector('#tipo-produto');
     const campoSkuPai = corpo.querySelector('#campo-sku-pai');
-    function atualizarSkuPai() {
-      campoSkuPai.hidden = selTipoProduto.value !== 'FILHO';
+    const filhosPaiEl = corpo.querySelector('#filhos-pai');
+    const campoSku = corpo.querySelector('[name="sku"]');
+    let requisicaoFilhos = 0;
+
+    async function carregarFilhos() {
+      const requisicao = ++requisicaoFilhos;
+      const skuPai = String(campoSku?.value || registro.sku || '').trim();
+      if (!skuPai) {
+        filhosPaiEl.innerHTML =
+          '<p class="vazio">Informe o SKU do pai para ver os filhos.</p>';
+        return;
+      }
+      filhosPaiEl.innerHTML = '<p class="vazio">Carregando filhos…</p>';
+      const { data, error } = await sb.from('produtos')
+        .select('sku,ean,descricao')
+        .eq('tipo_produto', 'FILHO')
+        .eq('sku_pai', skuPai)
+        .limit(1000);
+      if (requisicao !== requisicaoFilhos) return;
+      if (error) {
+        filhosPaiEl.innerHTML =
+          `<p class="vazio">Não foi possível carregar os filhos: ${esc(error.message)}</p>`;
+        return;
+      }
+      const filhos = (data || []).slice().sort((a, b) =>
+        String(a.sku).localeCompare(String(b.sku), 'pt-BR', { numeric: true }));
+      filhosPaiEl.innerHTML = filhos.length ? `
+        <p class="sub" style="margin:0 0 8px"><strong>Filhos (${filhos.length})</strong></p>
+        <div class="tabela-rolagem" style="max-height:320px;overflow-y:auto"><table>
+          <thead><tr><th>SKU</th><th>EAN</th><th>Descrição do Filho</th></tr></thead>
+          <tbody>${filhos.map((filho) => `
+            <tr>
+              <td class="mono">${esc(filho.sku)}</td>
+              <td class="mono">${esc(filho.ean || '—')}</td>
+              <td>${esc(filho.descricao)}</td>
+            </tr>`).join('')}
+          </tbody></table></div>`
+        : '<p class="vazio">Nenhum filho cadastrado para este pai.</p>';
     }
-    selTipoProduto.addEventListener('change', atualizarSkuPai);
-    atualizarSkuPai();
+
+    function atualizarTipoProduto() {
+      campoSkuPai.hidden = selTipoProduto.value !== 'FILHO';
+      filhosPaiEl.hidden = selTipoProduto.value !== 'PAI';
+      if (selTipoProduto.value === 'PAI') carregarFilhos();
+      else requisicaoFilhos++;
+    }
+    selTipoProduto.addEventListener('change', atualizarTipoProduto);
+    campoSku?.addEventListener('change', () => {
+      if (selTipoProduto.value === 'PAI') carregarFilhos();
+    });
+    atualizarTipoProduto();
 
     // ------------------------------------------------------------- EANS
     // estado local da aba EANS; grava em produto_eans ao salvar e mantém
