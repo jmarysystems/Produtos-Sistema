@@ -57,6 +57,7 @@ export async function render(raiz, ctx) {
       <td>${esc(p.unidade)}</td>
       <td>${esc(p.arm_categorias?.descricao || '—')}</td>
       <td>${esc(p.arm_marcas?.descricao || p.marca_fabricante || '—')}</td>
+      <td>${esc(p.tipo_produto || 'ÚNICO')}</td>
       <td>${p.ativo === false
         ? ui.badge('inativo', 'vermelho')
         : ui.badge('ativo', 'verde')}</td>
@@ -119,8 +120,8 @@ export async function render(raiz, ctx) {
       </div>
       <div class="tabela-rolagem"><table id="tabela">
         <thead><tr><th>Foto</th><th>SKU</th><th>EAN</th><th>Descrição</th><th>Un.</th>
-          <th>Categoria</th><th>Marca</th><th>Ativo</th><th></th></tr></thead>
-        <tbody><tr><td colspan="9" class="carregando">Carregando…</td></tr></tbody>
+          <th>Categoria</th><th>Marca</th><th>Tipo</th><th>Ativo</th><th></th></tr></thead>
+        <tbody><tr><td colspan="10" class="carregando">Carregando…</td></tr></tbody>
       </table></div>
       <div class="linha-acoes" style="margin-top:12px;justify-content:center">
         <button type="button" class="botao-pequeno" id="mais" hidden>Carregar mais</button>
@@ -171,7 +172,7 @@ export async function render(raiz, ctx) {
 
     corpoTabela.innerHTML = carregados.length
       ? carregados.map(linhaDe).join('')
-      : `<tr><td colspan="9" class="vazio">${
+      : `<tr><td colspan="10" class="vazio">${
         (termoSku || termoEan || termoDescricao || termoMarca) ? 'Nenhum produto encontrado para esse filtro.' : 'Nenhum produto cadastrado.'
       }</td></tr>`;
 
@@ -235,7 +236,7 @@ export async function render(raiz, ctx) {
     }
 
     try {
-      corpoTabela.innerHTML = '<tr><td colspan="9" class="carregando">Carregando…</td></tr>';
+      corpoTabela.innerHTML = '<tr><td colspan="10" class="carregando">Carregando…</td></tr>';
       const itens = await listar('produtos', opcoes);
       if (id !== buscaId) return;
       carregados = resetar ? itens : carregados.concat(itens);
@@ -249,7 +250,7 @@ export async function render(raiz, ctx) {
       await desenhar(id);
     } catch (erro) {
       if (id !== buscaId) return;
-      corpoTabela.innerHTML = `<tr><td colspan="9" class="vazio">${esc(erro.message)}</td></tr>`;
+      corpoTabela.innerHTML = `<tr><td colspan="10" class="vazio">${esc(erro.message)}</td></tr>`;
     }
   }
 
